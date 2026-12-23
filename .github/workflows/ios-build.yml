@@ -1,0 +1,55 @@
+name: iOS Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build iOS app
+        run: |
+          xcodebuild \
+            -project BuildTest.xcodeproj \
+            -scheme BuildTest \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/BuildTestDerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Run app in iOS Simulator
+        run: |
+          APP="$RUNNER_TEMP/BuildTestDerivedData/Build/Products/Debug-iphonesimulator/BuildTest.app"
+          DEVICE_UDID=$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $2; exit}')
+
+          if [ -z "$DEVICE_UDID" ]; then
+            echo "No available iPhone simulator"
+            exit 1
+          fi
+
+          xcrun simctl boot "$DEVICE_UDID"
+          xcrun simctl bootstatus "$DEVICE_UDID" -b
+          xcrun simctl install "$DEVICE_UDID" "$APP"
+          xcrun simctl launch "$DEVICE_UDID" com.example.buildtest
+          sleep 5
+          xcrun simctl io "$DEVICE_UDID" screenshot "$RUNNER_TEMP/screenshot.png"
+
+      - name: Upload build and screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iOS-Build-Results
+          path: |
+            ${{ runner.temp }}/BuildTestDerivedData/Build/Products/Debug-iphonesimulator/BuildTest.app
+            ${{ runner.temp }}/screenshot.png
+          if-no-files-found: warn
